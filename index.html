@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PDF to Image Extractor Engine</title>
+    <style>
+        /* Modern Dark UI Styling */
+        body { 
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif; 
+            background: #0b0f19; 
+            color: #f8fafc; 
+            display: flex; 
+            flex-direction: column; 
+            align-items: center; 
+            padding: 40px 20px; 
+            margin: 0;
+        }
+        .container { 
+            background: #161e2e; 
+            padding: 30px; 
+            border-radius: 12px; 
+            box-shadow: 0 10px 30px rgba(0,0,0,0.6); 
+            text-align: center; 
+            width: 100%; 
+            max-width: 800px; 
+            border: 1px solid #2d3748;
+        }
+        h2 { 
+            margin-top: 0; 
+            color: #ef4444; 
+            letter-spacing: 0.5px;
+        }
+        p {
+            color: #94a3b8; 
+            font-size: 14px;
+            margin-bottom: 25px;
+        }
+        
+        /* File Input Styling */
+        .upload-area {
+            border: 2px dashed #475569;
+            padding: 30px;
+            border-radius: 8px;
+            background: #0b0f19;
+            margin-bottom: 20px;
+            transition: border-color 0.3s;
+        }
+        .upload-area:hover {
+            border-color: #ef4444;
+        }
+        input[type="file"] { 
+            color: #cbd5e1;
+            font-size: 16px;
+            cursor: pointer;
+        }
+
+        /* Status and Loading */
+        #status {
+            color: #f59e0b;
+            font-weight: 600;
+            margin-bottom: 20px;
+            display: none;
+        }
+
+        /* Results Grid */
+        #output-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+            gap: 20px;
+            margin-top: 20px;
+        }
+        .page-card {
+            background: #1e293b;
+            padding: 15px;
+            border-radius: 8px;
+            border: 1px solid #334155;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+        .page-card canvas {
+            max-width: 100%;
+            height: auto;
+            border-radius: 4px;
+            border: 1px solid #0f172a;
+            margin-bottom: 15px;
+            background: white; /* PDFs assume a white background */
+        }
+        .page-card span {
+            font-size: 14px;
+            color: #cbd5e1;
+            margin-bottom: 10px;
+            font-weight: bold;
+        }
+        .download-btn {
+            background: #3b82f6;
+            color: white;
+            border: none;
+            padding: 8px 16px;
+            border-radius: 4px;
+            cursor: pointer;
+            font-weight: 600;
+            font-size: 13px;
+            text-decoration: none;
+            transition: background 0.2s;
+            width: 100%;
+        }
+        .download-btn:hover {
+            background: #2563eb;
+        }
+    </style>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+</head>
+<body>
+
+    <div class="container">
+        <h2>📄 PDF Core Extractor</h2>
+        <p>100% Local Browser Engine • No Server Uploads • Maximum Privacy</p>
+        
+        <div class="upload-area">
+            <input type="file" id="pdf-upload" accept="application/pdf" />
+        </div>
+
+        <div id="status">⏳ Processing Document...</div>
+        
+        <div id="output-grid"></div>
+    </div>
+
+    <script>
+        // 2. Configure the PDF.js background worker
+        pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+
+        const uploadInput = document.getElementById('pdf-upload');
+        const outputGrid = document.getElementById('output-grid');
+        const statusText = document.getElementById('status');
+
+        uploadInput.addEventListener('change', async (e) => {
+            const file = e.target.files[0];
+            if (!file) return;
+            if (file.type !== 'application/pdf') {
+                alert('Please select a valid PDF file.');
+                return;
+            }
+
+            // Reset UI
+            outputGrid.innerHTML = '';
+            statusText.style.display = 'block';
+            statusText.innerText = '⏳ Reading PDF data...';
+
+            try {
+                // Convert file to ArrayBuffer for the PDF engine
+                const fileReader = new FileReader();
+                fileReader.onload = async function() {
+                    const typedarray = new Uint8Array(this.result);
+                    
+                    // Load the PDF document
+                    const pdf = await pdfjsLib.getDocument(typedarray).promise;
+                    statusText.innerText = `✅ PDF Loaded: Extracting ${pdf.numPages} pages...`;
+
+                    // Loop through every page in the PDF
+                    for (let pageNum = 1; pageNum <= pdf.numPages; pageNum++) {
+                        await renderPageToImage(pdf, pageNum, file.name.replace('.pdf', ''));
+                    }
+
+                    statusText.innerText = '🎉 Extraction Complete!';
+                    setTimeout(() => statusText.style.display = 'none', 3000);
+                };
+                fileReader.readAsArrayBuffer(file);
+            } catch (error) {
+                console.error(error);
+                statusText.innerText = '❌ Error processing PDF.';
+                statusText.style.color = '#ef4444';
+            }
+        });
+
+        async function renderPageToImage(pdf, pageNum, originalFilename) {
+            const page = await pdf.getPage(pageNum);
+            
+            // Set scale (2.0 = High Resolution, 1.0 = Standard)
+            const scale = 2.0; 
+            const viewport = page.getViewport({ scale: scale });
+
+            // Create a temporary canvas to draw the PDF page
+            const canvas = document.createElement('canvas');
+            const ctx = canvas.getContext('2d');
+            canvas.width = viewport.width;
+            canvas.height = viewport.height;
+
+            // Render PDF page into canvas context
+            const renderContext = {
+                canvasContext: ctx,
+                viewport: viewport
+            };
+            
+            await page.render(renderContext).promise;
+
+            // Convert Canvas to base64 PNG Image URL
+            const imgDataUrl = canvas.toDataURL('image/png');
+
+            // Build the UI Card for this page
+            const card = document.createElement('div');
+            card.className = 'page-card';
+            
+            const title = document.createElement('span');
+            title.innerText = `Page ${pageNum}`;
+
+            // Add download button for this specific page
+            const downloadBtn = document.createElement('a');
+            downloadBtn.className = 'download-btn';
+            downloadBtn.innerText = '💾 Save as PNG';
+            downloadBtn.href = imgDataUrl;
+            downloadBtn.download = `${originalFilename}_page_${pageNum}.png`;
+
+            // Assemble and inject into DOM
+            card.appendChild(title);
+            card.appendChild(canvas);
+            card.appendChild(downloadBtn);
+            outputGrid.appendChild(card);
+        }
+    </script>
+
+</body>
+</html>
